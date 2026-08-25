@@ -1,0 +1,11 @@
+venv_stp/
+__pycache__/
+*.pyc
+.env
+*.egg-info/
+.pytest_cache/
+gx/
+data/raw/
+data/quarantine/
+data/silver/
+data/gold/
