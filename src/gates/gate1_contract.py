@@ -7,7 +7,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 import pandas as pd
-
 from src.gates.contract_loader import ContractLoader
 from src.gates.contract_enforcer import ContractEnforcer, EnforcementResult
 
