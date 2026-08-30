@@ -7,16 +7,15 @@
 from dataclasses import dataclass, field
 import pandas as pd
 import great_expectations as gx
-from src.gates.contract_loader import DataContract
+from src.gates.contract_loader import DataContract, ColumnSpec
 
 
 CONTRACT_TYPE_MAP = {
-    "string":    "str",      
+    "string":    "str",
     "timestamp": "datetime64[ns]",
     "integer":   "int64",
     "float":     "float64",
 }
-
 
 
 @dataclass
@@ -31,31 +30,51 @@ class Gate2Result:
 
 class FormatValidator:
     """
-    Row-level format checks for ticket_id and created_at.
+    Row-level format and value checks.
+    Step 1: ticket_id regex
+    Step 2: created_at parseability
+    Step 3: allowed_values for categorical columns
     Does not halt — quarantines failing rows only.
     """
 
     TICKET_ID_PATTERN = r"^TKT-[A-Z0-9]{8}$"
 
-    def validate(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
+    def validate(
+        self, df: pd.DataFrame, columns: list[ColumnSpec]
+    ) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
         failed_mask = pd.Series(False, index=df.index)
         reasons = [""] * len(df)
 
-        # 1. Check ticket_id format
+        # Step 1: ticket_id format
         bad_ticket = ~df["ticket_id"].str.match(self.TICKET_ID_PATTERN, na=True)
         for idx in df[bad_ticket].index:
-            reasons[idx] = f"ticket_id format invalid: {repr(df.at[idx, 'ticket_id'])}"
-
+            reasons[idx] = (
+                f"ticket_id format invalid: {repr(df.at[idx, 'ticket_id'])}"
+            )
         failed_mask |= bad_ticket
 
-        # 2. Check created_at format
-        bad_created = pd.to_datetime(df["created_at"], errors="coerce").isna()
-        for idx in df[bad_created & ~bad_ticket].index:
-            reasons[idx] = f"created_at not parseable: {repr(df.at[idx, 'created_at'])}"
+        # Step 2: created_at parseability
+        bad_ts = pd.to_datetime(df["created_at"], errors="coerce").isna()
+        for idx in df[bad_ts & ~bad_ticket].index:
+            reasons[idx] = (
+                f"created_at not parseable: {repr(df.at[idx, 'created_at'])}"
+            )
+        failed_mask |= bad_ts
 
-        failed_mask |= bad_created
+        # Step 3: allowed_values check untuk categorical columns
+        for col in columns:
+            if not col.allowed_values:
+                continue
+            already_flagged = failed_mask.copy()
+            bad_val = ~df[col.name].isin(col.allowed_values)
+            new_violations = bad_val & ~already_flagged
+            for idx in df[new_violations].index:
+                reasons[idx] = (
+                    f"{col.name} value invalid: {repr(df.at[idx, col.name])} "
+                    f"— allowed: {col.allowed_values}"
+                )
+            failed_mask |= new_violations
 
-        # separate clean and dirty dataset
         df_clean = df[~failed_mask].reset_index(drop=True)
         df_failed = df[failed_mask].reset_index(drop=True)
         failed_reasons = [r for r, m in zip(reasons, failed_mask) if m]
@@ -64,23 +83,15 @@ class FormatValidator:
 
 
 def _run_ge_type_suite(df: pd.DataFrame, contract: DataContract) -> dict:
-    """
-    GE suite — validates column dtypes match contract types.
-    Hard stop: if any column type is wrong, entire batch is corrupt.
-    """
     context = gx.get_context(mode="ephemeral")
     source = context.data_sources.add_pandas("gate2_source")
     asset = source.add_dataframe_asset("gate2_asset")
     batch = asset.add_batch_definition_whole_dataframe("gate2_batch")
-
     suite = context.suites.add(gx.ExpectationSuite(name="gate2_suite"))
 
-    # check every column
     for col in contract.columns:
-        # convert data type in contract into pandas type
         expected_type = CONTRACT_TYPE_MAP.get(col.dtype)
         if expected_type:
-            # add pandas type expectation into our pandas dataframe
             suite.add_expectation(
                 gx.expectations.ExpectColumnValuesToBeOfType(
                     column=col.name,
@@ -95,9 +106,7 @@ def _run_ge_type_suite(df: pd.DataFrame, contract: DataContract) -> dict:
             suite=suite,
         )
     )
-
     result = definition.run(batch_parameters={"dataframe": df})
-
     return {
         "success": result.success,
         "statistics": result.statistics,
@@ -105,20 +114,19 @@ def _run_ge_type_suite(df: pd.DataFrame, contract: DataContract) -> dict:
     }
 
 
-
 def run_gate2(df: pd.DataFrame, contract: DataContract) -> Gate2Result:
     """
     Gate 2 — Schema validation.
     Step 1: GE type check — halt if any column dtype wrong
-    Step 2: FormatValidator — quarantine invalid ticket_id and created_at rows
+    Step 2: FormatValidator — quarantine invalid ticket_id, created_at,
+            and allowed_values violations
     """
-
-    # parse timestamp columns before GE type check
+    # Pre-parse timestamp columns before GE type check
     for col in contract.columns:
         if col.dtype == "timestamp":
             df[col.name] = pd.to_datetime(df[col.name], errors="coerce")
 
-    # ── Step 1: GE type check ──
+    # Step 1: GE type check
     summary = _run_ge_type_suite(df, contract)
     if not summary["success"]:
         return Gate2Result(
@@ -130,9 +138,9 @@ def run_gate2(df: pd.DataFrame, contract: DataContract) -> Gate2Result:
             validation_summary=summary,
         )
 
-    # ── Step 2: format validation ──
+    # Step 2: format + allowed_values validation
     validator = FormatValidator()
-    df_clean, df_quarantine, reasons = validator.validate(df)
+    df_clean, df_quarantine, reasons = validator.validate(df, contract.columns)
 
     return Gate2Result(
         passed=True,
