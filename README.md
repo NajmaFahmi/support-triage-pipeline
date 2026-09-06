@@ -32,32 +32,32 @@ Building robust quality gates that can tell the difference between "this data is
 │                                                             │
 │  Raw CSV (500 tickets, ~6% injected noise)                  │
 │       │                                                     │
-│  ┌────▼──────────────────┐  ┌──────────────────────────┐   │
-│  │  Gate 1               │  │  Gate 2                  │   │
-│  │  Contract enforcement │→│  Schema validation (GE)  │   │
-│  │  · required columns   │  │  · column types          │   │
-│  │  · SLA row count      │  │  · ticket_id format      │   │
-│  │  HALT on fail         │  │  · allowed_values        │   │
-│  └───────────────────────┘  └──────────────────────────┘   │
+│  ┌────▼──────────────────┐  ┌──────────────────────────┐    │
+│  │  Gate 1               │  │  Gate 2                  │    │
+│  │  Contract enforcement │ →│  Schema validation (GE)  │    │
+│  │  · required columns   │  │  · column types          │    │
+│  │  · SLA row count      │  │  · ticket_id format      │    │
+│  │  HALT on fail         │  │  · allowed_values        │    │
+│  └───────────────────────┘  └──────────────────────────┘    │
 └─────────────────────────────────────────────────────────────┘
                     │ 488 rows pass
 ┌─────────────────────────────────────────────────────────────┐
 │  SILVER LAYER  ·  data/silver/                              │
 │                                                             │
-│  ┌──────────────────────┐  ┌───────────────────────────┐   │
-│  │  Gate 3              │  │  Gate 4                   │   │
-│  │  Anomaly detection   │→│  Quality scoring           │   │
-│  │  · Z-score + IQR     │  │  · subject richness       │   │
-│  │  · duplicate IDs     │  │  · body richness          │   │
-│  │  row quarantine      │  │  · timeliness (per row)   │   │
-│  └──────────────────────┘  └───────────────────────────┘   │
+│  ┌──────────────────────┐  ┌───────────────────────────┐    │
+│  │  Gate 3              │  │  Gate 4                   │    │
+│  │  Anomaly detection   │ →│  Quality scoring          │    │
+│  │  · Z-score + IQR     │  │  · subject richness       │    │
+│  │  · duplicate IDs     │  │  · body richness          │    │
+│  │  row quarantine      │  │  · timeliness (per row)   │    │
+│  └──────────────────────┘  └───────────────────────────┘    │
 │                                                             │
-│  ┌──────────────────────┐  ┌───────────────────────────┐   │
-│  │  Gate 5              │  │  Gate 6                   │   │
-│  │  Silver GE check     │→│  BigQuery audit trail     │   │
-│  │  · all cols present  │  │  · non-blocking           │   │
-│  │  · no nulls          │  │  · quality_history_stp    │   │
-│  │  HALT on fail        │  └───────────────────────────┘   │
+│  ┌──────────────────────┐  ┌───────────────────────────┐    │
+│  │  Gate 5              │  │  Gate 6                   │    │
+│  │  Silver GE check     │ →│  BigQuery audit trail     │    │
+│  │  · all cols present  │  │  · non-blocking           │    │
+│  │  · no nulls          │  │  · quality_history_stp    │    │
+│  │  HALT on fail        │  └───────────────────────────┘    │
 │  └──────────────────────┘                                   │
 └─────────────────────────────────────────────────────────────┘
                     │ 473 rows validated
@@ -65,12 +65,12 @@ Building robust quality gates that can tell the difference between "this data is
 │  GOLD LAYER  ·  data/gold/                                  │
 │                                                             │
 │  Embedding generation                                       │
-│  paraphrase-multilingual-MiniLM-L12-v2 (384-dim)           │
+│  paraphrase-multilingual-MiniLM-L12-v2 (384-dim)            │
 │       │                                                     │
 │  Semantic routing via pgvector cosine similarity            │
 │  Reference vectors averaged from category_label groups      │
 │       │                                                     │
-│  473 tickets · predicted_category · 90.06% accuracy        │
+│  473 tickets · predicted_category · 90.06% accuracy         │
 └─────────────────────────────────────────────────────────────┘
 ```
 
